@@ -1,0 +1,215 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CarLedger Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#182230;font:15px Arial,sans-serif}
+header{background:#101828;color:white;padding:20px}main{max-width:950px;margin:20px auto;padding:12px}
+h1{margin:0}h2{font-size:19px}button{padding:11px 14px;border:0;border-radius:8px;background:#175cd3;color:white;cursor:pointer;margin:3px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #d0d5dd;border-radius:8px;margin:5px 0 12px;background:white}
+label{font-size:13px;color:#475467}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.card,.panel{background:white;padding:14px;border:1px solid #e4e7ec;border-radius:12px;margin:10px 0}
+.stats strong{display:block;font-size:20px;margin-top:8px}.muted{color:#667085;font-size:12px}
+nav{display:flex;gap:5px;flex-wrap:wrap;margin:15px 0}
+.car{background:white;padding:14px;border-radius:12px;margin:10px 0;border:1px solid #ddd}
+.hidden{display:none}.green{color:#067647}.red{color:#b42318}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>🚘 CarLedger Pro</h1><p>Dealership Inventory & Profit Management</p></header>
+<main>
+<div class="stats">
+ <div class="card">Total Cars<strong id="total">0</strong></div>
+ <div class="card">Available<strong id="available">0</strong></div>
+ <div class="card">Investment<strong id="invest">Rs 0</strong></div>
+ <div class="card">Net Profit<strong id="profit">Rs 0</strong></div>
+</div>
+<nav>
+<button onclick="show('inventory')">Inventory</button>
+<button onclick="show('add')">+ Add Car</button>
+<button onclick="show('reports')">Reports / Backup</button>
+</nav>
+
+<section id="inventory">
+<h2>Car Inventory</h2>
+<input id="search" placeholder="Search car..." oninput="render()">
+<div id="list"></div>
+</section>
+
+<section id="add" class="hidden">
+<div class="panel">
+<h2>Add New Vehicle</h2>
+<div class="grid">
+<div><label>Company *</label><input id="make" placeholder="Toyota"></div>
+<div><label>Model *</label><input id="model" placeholder="Corolla"></div>
+<div><label>Variant</label><input id="variant"></div>
+<div><label>Year</label><input id="year" type="number"></div>
+<div><label>Registration</label><input id="reg"></div>
+<div><label>Colour</label><input id="colour"></div>
+<div><label>Mileage KM</label><input id="mileage" type="number"></div>
+<div><label>Engine / CC</label><input id="engine" placeholder="1800cc"></div>
+<div><label>Fuel</label><select id="fuel"><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option>Electric</option></select></div>
+<div><label>Transmission</label><select id="trans"><option>Automatic</option><option>Manual</option><option>CVT</option></select></div>
+<div><label>Condition</label><select id="condition"><option>Excellent</option><option>Good</option><option>Average</option><option>Needs Repair</option></select></div>
+<div><label>Purchase Date</label><input id="date" type="date"></div>
+<div><label>Purchase Price Rs *</label><input id="buy" type="number"></div>
+<div><label>Seller Name</label><input id="seller"></div>
+</div>
+<label>Additional Specifications / Notes</label>
+<textarea id="specs" rows="3"></textarea>
+<button onclick="addCar()">Save Car</button>
+</div>
+</section>
+
+<section id="detail" class="hidden">
+<button onclick="show('inventory')">← Back</button>
+<div id="details"></div>
+</section>
+
+<section id="reports" class="hidden">
+<div class="panel"><h2>Business Reports</h2><div id="report"></div></div>
+<div class="panel">
+<h2>Backup</h2>
+<button onclick="backup()">Download Data Backup</button>
+<button onclick="csv()">Export CSV</button>
+<label>Restore Backup JSON</label><input type="file" id="restore" accept=".json">
+</div>
+</section>
+</main>
+
+<script>
+let cars=JSON.parse(localStorage.getItem('carledger_data')||'[]');
+let selected=null;
+const $=id=>document.getElementById(id);
+const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK');
+const expenses=c=>(c.expenses||[]).reduce((a,e)=>a+e.amount,0);
+const cost=c=>Number(c.buy)+expenses(c);
+const net=c=>Number(c.sale||0)-cost(c);
+function save(){localStorage.setItem('carledger_data',JSON.stringify(cars));dashboard()}
+function show(id){
+['inventory','add','detail','reports'].forEach(x=>$(x).classList.add('hidden'));
+$(id).classList.remove('hidden');
+if(id==='inventory')render();
+if(id==='reports')report();
+}
+function dashboard(){
+let sold=cars.filter(c=>c.status==='Sold');
+$('total').textContent=cars.length;
+$('available').textContent=cars.filter(c=>c.status!=='Sold').length;
+$('invest').textContent=money(cars.reduce((a,c)=>a+cost(c),0));
+$('profit').textContent=money(sold.reduce((a,c)=>a+net(c),0));
+}
+function addCar(){
+let make=$('make').value.trim(),model=$('model').value.trim(),buy=Number($('buy').value);
+if(!make||!model||buy<=0)return alert('Company, model aur purchase price enter karein.');
+let c={
+id:Date.now(),make,model,variant:$('variant').value,
+year:$('year').value,reg:$('reg').value,colour:$('colour').value,
+mileage:$('mileage').value,engine:$('engine').value,
+fuel:$('fuel').value,trans:$('trans').value,
+condition:$('condition').value,date:$('date').value,
+buy,seller:$('seller').value,specs:$('specs').value,
+expenses:[],status:'Available',sale:0
+};
+cars.unshift(c);save();
+['make','model','variant','year','reg','colour','mileage','engine','buy','seller','specs','date'].forEach(x=>$(x).value='');
+show('inventory');
+}
+function render(){
+let q=$('search').value.toLowerCase();
+let arr=cars.filter(c=>(c.make+' '+c.model+' '+c.reg).toLowerCase().includes(q));
+$('list').innerHTML=arr.map(c=>`
+<div class="car">
+<h3>${c.year||''} ${c.make} ${c.model}</h3>
+<p>${c.variant||''} | ${c.reg||'No registration'}</p>
+<p>Purchase: <b>${money(c.buy)}</b></p>
+<p>Investment: <b>${money(cost(c))}</b></p>
+<p>Status: ${c.status}</p>
+<button onclick="openCar(${c.id})">View / Manage</button>
+</div>`).join('')||'<p>No cars added yet.</p>';
+}
+function openCar(id){
+selected=cars.find(c=>c.id===id);
+let c=selected;
+$('details').innerHTML=`
+<div class="panel">
+<h2>${c.year||''} ${c.make} ${c.model}</h2>
+<p>Variant: ${c.variant||'-'} | Registration: ${c.reg||'-'}</p>
+<p>Colour: ${c.colour||'-'} | Mileage: ${c.mileage||'-'} KM</p>
+<p>Engine: ${c.engine||'-'} | Fuel: ${c.fuel} | Transmission: ${c.trans}</p>
+<p>Condition: ${c.condition} | Seller: ${c.seller||'-'}</p>
+<p>Notes: ${c.specs||'-'}</p>
+<hr>
+<h3>Financial Details</h3>
+<p>Purchase: ${money(c.buy)}</p>
+<p>Expenses: ${money(expenses(c))}</p>
+<p>Total Investment: ${money(cost(c))}</p>
+${c.status==='Sold'?`<p>Sale: ${money(c.sale)}</p><p>Net Profit/Loss: ${money(net(c))}</p>`:''}
+<h3>Expenses / Maintenance</h3>
+<div id="expenseList">${(c.expenses||[]).map(e=>`<p>${e.type}: ${money(e.amount)} (${e.note||''})</p>`).join('')}</div>
+<label>Expense Type</label><select id="etype"><option>Maintenance</option><option>Repair</option><option>Paint</option><option>Tyres</option><option>Parts</option><option>Documents</option><option>Transport</option><option>Other</option></select>
+<label>Expense Amount</label><input id="eamount" type="number">
+<label>Expense Notes</label><input id="enote">
+<button onclick="addExpense()">Add Expense</button>
+${c.status!=='Sold'?`
+<hr><h3>Sell Car</h3>
+<label>Sale Price</label><input id="salePrice" type="number">
+<label>Buyer Name</label><input id="buyer">
+<label>Sale Date</label><input id="saleDate" type="date">
+<label>Payment Status</label><select id="payment"><option>Paid</option><option>Partial</option><option>Pending</option></select>
+<button onclick="sellCar()">Mark Sold & Calculate Profit</button>`:''}
+<hr><button style="background:#b42318" onclick="deleteCar()">Delete Car</button>
+</div>`;
+show('detail');
+}
+function addExpense(){
+let amount=Number($('eamount').value);
+if(amount<=0)return alert('Valid amount enter karein.');
+selected.expenses.push({type:$('etype').value,amount,note:$('enote').value,date:new Date().toLocaleDateString()});
+save();openCar(selected.id);
+}
+function sellCar(){
+let price=Number($('salePrice').value);
+if(price<=0)return alert('Sale price enter karein.');
+selected.sale=price;selected.buyer=$('buyer').value;
+selected.saleDate=$('saleDate').value;
+selected.payment=$('payment').value;selected.status='Sold';
+save();openCar(selected.id);
+}
+function deleteCar(){
+if(confirm('Delete this car record?')){
+cars=cars.filter(c=>c.id!==selected.id);save();show('inventory');
+}}
+function report(){
+let sold=cars.filter(c=>c.status==='Sold');
+$('report').innerHTML=`
+<p>Total Cars: ${cars.length}</p>
+<p>Sold Cars: ${sold.length}</p>
+<p>Total Sales: ${money(sold.reduce((a,c)=>a+Number(c.sale),0))}</p>
+<p>Total Expenses: ${money(cars.reduce((a,c)=>a+expenses(c),0))}</p>
+<p>Net Realized Profit/Loss: ${money(sold.reduce((a,c)=>a+net(c),0))}</p>
+<p>Unsold Stock Investment: ${money(cars.filter(c=>c.status!=='Sold').reduce((a,c)=>a+cost(c),0))}</p>`;
+}
+function download(name,data,type){
+let a=document.createElement('a'),u=URL.createObjectURL(new Blob([data],{type}));
+a.href=u;a.download=name;a.click();URL.revokeObjectURL(u);
+}
+function backup(){download('CarLedger_Backup.json',JSON.stringify(cars,null,2),'application/json')}
+function csv(){
+let rows=[['Make','Model','Year','Registration','Purchase','Expenses','Investment','Status','Sale','Profit']];
+cars.forEach(c=>rows.push([c.make,c.model,c.year,c.reg,c.buy,expenses(c),cost(c),c.status,c.sale,net(c)]));
+download('CarLedger_Report.csv',rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv');
+}
+$('restore').addEventListener('change',async e=>{
+try{let d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d))throw 0;
+if(confirm('Current records replace ho jayenge. Continue?')){cars=d;save();show('inventory');alert('Backup restored.')}}
+catch(err){alert('Invalid backup file.')}e.target.value='';
+});
+dashboard();render();
+</script>
+</body>
+</html>
